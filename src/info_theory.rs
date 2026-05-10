@@ -136,10 +136,10 @@ where
     let mut mi = 0.0;
     (0..n_bins).for_each(|i| {
         (0..n_bins).for_each(|j| {
-            if let Some(pxy) = joint.get(i, j) {
-                if pxy > &0.00 {
-                    mi += pxy * (pxy / (px[i] * py[j])).ln()
-                }
+            if let Some(pxy) = joint.get(i, j)
+                && pxy > &0.00
+            {
+                mi += pxy * (pxy / (px[i] * py[j])).ln()
             }
         })
     });

@@ -68,7 +68,7 @@ where
     }
 
     let mid = data.len() / 2;
-    if data.len() % 2 == 0 {
+    if data.len().is_multiple_of(2) {
         (data[mid] + data[mid - 1]) / (T::one() + T::one())
     } else {
         data[mid]

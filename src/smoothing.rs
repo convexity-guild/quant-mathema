@@ -61,7 +61,7 @@ where
 /// ```
 pub fn ema<T>(data_window: &[T]) -> f64
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     let len = data_window.len();
     if len == 0 {
@@ -72,9 +72,9 @@ where
 
     data_window
         .iter()
-        .map(|x| NumCast::from(*x).unwrap_or(0.0))
+        .map(|x| x.to_f64().unwrap_or(f64::NAN))
         .skip(1)
-        .fold(NumCast::from(data_window[0]).unwrap_or(0.0), |ema, x| {
+        .fold(data_window[0].to_f64().unwrap_or(f64::NAN), |ema, x| {
             alpha * x + (1.0 - alpha) * ema
         })
 }
@@ -94,7 +94,7 @@ where
 /// ```
 pub fn ema_series<T>(data: &[T], window_len: usize) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     let mut ema_values: Vec<f64> = Vec::with_capacity(data.len());
 
@@ -103,11 +103,11 @@ where
     }
 
     let alpha = 2.0 / (window_len as f64 + 1.0);
-    let mut ema = NumCast::from(data[0]).unwrap_or(0.0);
+    let mut ema = data[0].to_f64().unwrap_or(f64::NAN);
     ema_values.push(ema);
 
     for &x in &data[1..] {
-        let val = NumCast::from(x).unwrap_or(0.0);
+        let val = x.to_f64().unwrap_or(f64::NAN);
         ema = alpha * val + (1.0 - alpha) * ema;
         ema_values.push(ema);
     }
@@ -139,25 +139,34 @@ where
     V: ToPrimitive,
 {
     if data_window.len() != volume_window.len() || data_window.is_empty() {
-        return 0.0;
+        return f64::NAN;
     }
 
-    let volume_sum = volume_window
+    let volumes: Option<Vec<f64>> = volume_window.iter().map(|x| x.to_f64()).collect();
+    let prices: Option<Vec<f64>> = data_window.iter().map(|x| x.to_f64()).collect();
+    let (Some(volumes), Some(prices)) = (volumes, prices) else {
+        return f64::NAN;
+    };
+
+    if volumes
         .iter()
-        .fold(f64::default(), |sum, x| sum + (x.to_f64().unwrap_or(0.0)));
+        .any(|volume| !volume.is_finite() || *volume < 0.0)
+        || prices.iter().any(|price| !price.is_finite())
+    {
+        return f64::NAN;
+    }
+
+    let volume_sum = volumes.iter().sum::<f64>();
 
     if volume_sum > 0.0 {
-        data_window
+        prices
             .iter()
-            .zip(volume_window.iter())
-            .map(|(d, v)| d.to_f64().unwrap_or(0.0) * v.to_f64().unwrap_or(0.0))
+            .zip(volumes.iter())
+            .map(|(price, volume)| price * volume)
             .sum::<f64>()
             / volume_sum
     } else {
-        data_window
-            .last()
-            .map(|x| x.to_f64().unwrap_or(0.0))
-            .unwrap_or(0.0)
+        f64::NAN
     }
 }
 
@@ -184,7 +193,7 @@ where
     T: ToPrimitive + Copy,
     V: ToPrimitive + Copy,
 {
-    if data.len() != volume_data.len() || data.is_empty() {
+    if window_len == 0 || data.len() != volume_data.len() || data.len() < window_len {
         return Vec::new();
     }
 
@@ -220,44 +229,36 @@ pub fn lsma<T>(data_window: &[T]) -> Result<f64, Error>
 where
     T: Num + NumCast + Copy,
 {
+    if data_window.is_empty() {
+        return Err(Error::InvalidInput(
+            "LSMA requires at least one observation",
+        ));
+    }
+
     if data_window.len() == 1 {
         return NumCast::from(data_window[0]).ok_or(Error::InvalidCast);
     }
 
-    let n: f64 = NumCast::from(data_window.len()).ok_or(Error::InvalidCast)?;
-    let x_sum = data_window.iter().copied().try_fold(0.0, |sum, x| {
-        let x: f64 = NumCast::from(x).ok_or(Error::InvalidCast)?;
-        Ok(sum + x)
-    })?;
-    let t_sum = (0..data_window.len()).try_fold(0.0, |sum, t| {
-        let t: f64 = NumCast::from(t).ok_or(Error::InvalidCast)?;
-
-        Ok(sum + t)
-    })?;
-    let t_squared_sum = (0..data_window.len()).try_fold(0.0, |sum, t| {
-        let t: f64 = NumCast::from(t).ok_or(Error::InvalidCast)?;
-
-        Ok(sum + (t * t))
-    })?;
-    let x_t_sum = data_window
+    let values: Vec<f64> = data_window
         .iter()
-        .copied()
-        .enumerate()
-        .try_fold(0.0, |sum, (t, x)| {
-            let t: f64 = NumCast::from(t).ok_or(Error::InvalidCast)?;
-            let x: f64 = NumCast::from(x).ok_or(Error::InvalidCast)?;
+        .map(|x| NumCast::from(*x).ok_or(Error::InvalidCast))
+        .collect::<Result<_, _>>()?;
+    let n = values.len() as f64;
+    let t_center = (n - 1.0) / 2.0;
+    let (slope_numerator, slope_denominator, mean) = values.iter().enumerate().fold(
+        (0.0, 0.0, values.iter().sum::<f64>() / n),
+        |(numerator, denominator, mean), (index, value)| {
+            let centered_t = index as f64 - t_center;
+            (
+                numerator + centered_t * (value - mean),
+                denominator + centered_t * centered_t,
+                mean,
+            )
+        },
+    );
 
-            Ok(sum + (t * x))
-        })?;
-
-    let slope_numerator = n * x_t_sum - t_sum * x_sum;
-    let slope_denominator = n * t_squared_sum - t_sum * t_sum;
     let slope = slope_numerator / slope_denominator;
-
-    let intercept = (x_sum - slope * t_sum) / n;
-
-    let output = slope * (n - 1.0) + intercept;
-    Ok(output)
+    Ok(mean + slope * t_center)
 }
 
 /// Compute the Least Squares Moving Average (LSMA) of a data window.
@@ -611,7 +612,18 @@ mod tests {
         let volume = [0, 0, 0];
 
         let result = vwma(&price, &volume);
-        assert_eq!(result, 102.0);
+        assert!(result.is_nan());
+    }
+
+    #[test]
+    fn test_vwma_rejects_negative_volume() {
+        let result = vwma(&[100.0, 101.0], &[10.0, -1.0]);
+        assert!(result.is_nan());
+    }
+
+    #[test]
+    fn test_vwma_series_zero_window() {
+        assert!(vwma_series(&[1.0, 2.0], &[1.0, 1.0], 0).is_empty());
     }
 
     #[test]
@@ -620,7 +632,7 @@ mod tests {
         let volume = [10];
 
         let result = vwma(&price, &volume);
-        assert_eq!(result, 0.0);
+        assert!(result.is_nan());
     }
 
     #[test]
@@ -629,7 +641,7 @@ mod tests {
         let volume: [i32; 0] = [];
 
         let result = vwma(&price, &volume);
-        assert_eq!(result, 0.0);
+        assert!(result.is_nan());
     }
 
     #[test]

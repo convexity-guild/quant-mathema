@@ -1,4 +1,4 @@
-use num_traits::{Num, NumCast};
+use num_traits::ToPrimitive;
 
 #[derive(Debug, Clone, Copy)]
 /// The different types of transformations which can be applied to numeric data.
@@ -41,7 +41,7 @@ pub enum TransformType {
 /// ```
 pub fn apply_transform<T>(data: &[T], transform_type: TransformType) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     match transform_type {
         TransformType::Sqrt => sqrt_transform(data),
@@ -68,14 +68,14 @@ where
 /// ```
 pub fn sqrt_transform<T>(data: &[T]) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     if data.is_empty() {
         return Vec::new();
     }
 
     data.iter()
-        .filter_map(|&x| NumCast::from(x).map(f64::sqrt))
+        .map(|&x| x.to_f64().map_or(f64::NAN, f64::sqrt))
         .collect()
 }
 
@@ -90,7 +90,8 @@ where
 /// so use that if only light tail dampening is desired.
 ///
 /// NOTE: The log transform is undefined for values less than or equal to zero.
-/// Such values will be skipped silently during transformation.
+/// Such values are represented by `NaN` so the output remains aligned with the
+/// input series.
 ///
 /// # Example
 /// ```
@@ -101,16 +102,16 @@ where
 /// ```
 pub fn log_transform<T>(data: &[T]) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     if data.is_empty() {
         return Vec::new();
     }
 
     data.iter()
-        .filter_map(|&x| {
-            let x_f: f64 = NumCast::from(x)?;
-            if x_f > 0.0 { Some(x_f.ln()) } else { None }
+        .map(|&x| match x.to_f64() {
+            Some(x_f) if x_f > 0.0 => x_f.ln(),
+            _ => f64::NAN,
         })
         .collect()
 }
@@ -131,14 +132,14 @@ where
 /// ```
 pub fn tanh_transform<T>(data: &[T]) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     if data.is_empty() {
         return Vec::new();
     }
 
     data.iter()
-        .filter_map(|&x| NumCast::from(x).map(f64::tanh))
+        .map(|&x| x.to_f64().map_or(f64::NAN, f64::tanh))
         .collect()
 }
 
@@ -221,8 +222,16 @@ mod tests {
     fn test_log_transform_skips_zeros_and_negatives() {
         let data = vec![0.0, -1.0, -100.0, 1.0];
         let result = log_transform(&data);
-        assert_eq!(result.len(), 1);
-        assert_close(result[0], 0.0, 1e-10);
+        assert_eq!(result.len(), data.len());
+        assert!(result[..3].iter().all(|value| value.is_nan()));
+        assert_close(result[3], 0.0, 1e-10);
+    }
+
+    #[test]
+    fn test_sqrt_transform_preserves_invalid_positions() {
+        let result = sqrt_transform(&[-1.0, 4.0]);
+        assert!(result[0].is_nan());
+        assert_close(result[1], 2.0, 1e-10);
     }
 
     #[test]

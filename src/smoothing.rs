@@ -14,9 +14,9 @@ use num_traits::{Num, NumCast, ToPrimitive};
 /// let window = [2.0, 4.0, 6.0, 8.0];
 /// assert_eq!(sma(&window), 5.0);
 /// ```
-pub fn sma<T>(data_window: &[T]) -> T
+pub fn sma<T>(data_window: &[T]) -> f64
 where
-    T: Num + NumCast + Copy,
+    T: num_traits::ToPrimitive + Copy,
 {
     stats::mu(data_window)
 }
@@ -34,9 +34,9 @@ where
 /// let data = [1.0, 2.0, 3.0, 4.0];
 /// assert_eq!(sma_series(&data, 2), vec![1.5, 2.5, 3.5]);
 /// ```
-pub fn sma_series<T>(data: &[T], window_len: usize) -> Vec<T>
+pub fn sma_series<T>(data: &[T], window_len: usize) -> Vec<f64>
 where
-    T: Num + NumCast + Copy,
+    T: num_traits::ToPrimitive + Copy,
 {
     if window_len == 0 || data.len() < window_len {
         return Vec::new();
@@ -303,7 +303,7 @@ mod tests {
     fn test_sma_basic_integers() {
         let window = [1, 2, 3, 4, 5];
         let result = sma(&window);
-        assert_eq!(result, 3);
+        assert_eq!(result, 3.0);
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
     fn test_sma_single_element() {
         let window = [42];
         let result = sma(&window);
-        assert_eq!(result, 42);
+        assert_eq!(result, 42.0);
     }
 
     #[test]
@@ -338,7 +338,7 @@ mod tests {
     fn test_sma_generic_with_i64() {
         let window: Vec<i64> = vec![10, 20, 30, 40, 50];
         let result = sma(&window);
-        assert_eq!(result, 30);
+        assert_eq!(result, 30.0);
     }
 
     #[test]
@@ -370,7 +370,7 @@ mod tests {
     fn test_sma_series_basic_int() {
         let data = vec![10, 20, 30, 40, 50];
         let result = sma_series(&data, 2);
-        let expected = vec![15, 25, 35, 45];
+        let expected = vec![15.0, 25.0, 35.0, 45.0];
 
         assert_eq!(result, expected);
     }

@@ -11,21 +11,22 @@ use std::ops::Sub;
 ///
 /// assert_eq!(mean, 2.5);
 /// ```
-pub fn mu<T>(data: &[T]) -> T
+pub fn mu<T>(data: &[T]) -> f64
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     if data.is_empty() {
-        return T::zero();
+        return 0.0;
     }
 
-    let sum = data.iter().copied().fold(T::zero(), |sum, x| sum + x);
+    let (sum, _) = data.iter().fold((0.0, 0.0), |(sum, correction), x| {
+        let value = x.to_f64().unwrap_or(f64::NAN);
+        let adjusted = value - correction;
+        let next_sum = sum + adjusted;
+        (next_sum, (next_sum - sum) - adjusted)
+    });
 
-    // NOTE: This unwrap is safe as `data.len` returns
-    // a `usize` which will always be non-negative.
-    let n = NumCast::from(data.len()).unwrap();
-
-    sum / n
+    sum / data.len() as f64
 }
 
 /// Compute the mean (μ) of a data series.
@@ -38,9 +39,9 @@ where
 ///
 /// assert_eq!(mean, 2.5);
 /// ```
-pub fn mean<T>(data: &[T]) -> T
+pub fn mean<T>(data: &[T]) -> f64
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     mu(data)
 }
@@ -386,24 +387,25 @@ where
 /// ```
 pub fn variance<T>(data: &[T]) -> f64
 where
-    T: Num + NumCast + Copy,
+    T: ToPrimitive + Copy,
 {
     if data.is_empty() || data.len() < 2 {
         return 0.0;
     }
 
-    let mu = mu(data).to_f64().unwrap_or_default();
+    let mut count = 0.0;
+    let mut mean = 0.0;
+    let mut sum_squared_deviations = 0.0;
 
-    let dev_sum: f64 = data
-        .iter()
-        .map(|x| {
-            let x = x.to_f64().unwrap_or_default();
+    for value in data.iter().map(|x| x.to_f64().unwrap_or(f64::NAN)) {
+        count += 1.0;
+        let delta = value - mean;
+        mean += delta / count;
+        let delta_from_new_mean = value - mean;
+        sum_squared_deviations += delta * delta_from_new_mean;
+    }
 
-            (x - mu).powi(2)
-        })
-        .sum();
-
-    dev_sum / (data.len() as f64 - 1.0)
+    sum_squared_deviations / (count - 1.0)
 }
 
 /// Computes the standard deviation (σ) of a numeric data series.
@@ -449,7 +451,12 @@ where
     F: Into<f64> + Copy,
 {
     let x_f64 = datapoint.to_f64()?;
-    Some((x_f64 - mu.into()) / sigma.into())
+    let sigma = sigma.into();
+    if !sigma.is_finite() || sigma <= 0.0 {
+        return None;
+    }
+
+    Some((x_f64 - mu.into()) / sigma)
 }
 
 /// Computes the z-scores for a numeric data series.
@@ -488,8 +495,8 @@ where
         return None;
     }
 
-    let mu = mu(data).to_f64()?;
-    let sigma = stdev(data).to_f64()?;
+    let mu = mu(data);
+    let sigma = stdev(data);
 
     data.iter().map(|x| z_score(*x, mu, sigma)).collect()
 }
@@ -517,7 +524,7 @@ mod tests {
     #[test]
     fn test_mu_single_element() {
         let data = vec![42];
-        assert_eq!(mu(&data), 42);
+        assert_eq!(mu(&data), 42.0);
     }
 
     #[test]
@@ -558,7 +565,7 @@ mod tests {
     fn test_mu_bigger_sample_integers() {
         let data = vec![2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
         let result = mu(&data);
-        let expected = 11;
+        let expected = 11.0;
         assert_eq!(result, expected);
     }
 
@@ -683,6 +690,13 @@ mod tests {
         let data = [1, 2, 3, 4, 5];
         let var = variance(&data);
         assert_close(var, 2.5, 1e-6);
+    }
+
+    #[test]
+    fn test_integer_mean_and_variance_preserve_fractional_results() {
+        let data = [1, 2];
+        assert_eq!(mu(&data), 1.5);
+        assert_eq!(variance(&data), 0.5);
     }
 
     #[test]
@@ -971,7 +985,7 @@ mod tests {
     #[test]
     fn test_z_score_zero_sigma() {
         let z = z_score(10.0f64, 5.0f64, 0.0f64);
-        assert!(z.unwrap().is_infinite());
+        assert_eq!(z, None);
     }
 
     #[test]

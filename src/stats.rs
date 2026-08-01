@@ -173,6 +173,126 @@ where
     Some(maximum - minimum)
 }
 
+/// Computes a percentile of a numeric data series using linear interpolation.
+///
+/// `p` is expressed as a value between `0.0` and `1.0`, where:
+///
+/// - `0.0` represents the minimum value.
+/// - `0.5` represents the median.
+/// - `1.0` represents the maximum value.
+///
+/// The data is sorted and the percentile position is calculated as
+/// `p * (n - 1)`. When the position falls between two observations, the result
+/// is linearly interpolated between them.
+///
+/// Returns `None` when:
+///
+/// - `data` is empty.
+/// - `p` is not finite or is outside `0.0..=1.0`.
+/// - `data` contains `NaN`.
+///
+/// # Examples
+///
+/// ```
+/// use quant_mathema::stats::percentile;
+///
+/// let data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+///
+/// assert_eq!(percentile(&data, 0.25), Some(2.25));
+/// assert_eq!(percentile(&data, 0.50), Some(3.5));
+/// assert_eq!(percentile(&data, 0.75), Some(4.75));
+/// ```
+pub fn percentile(data: &[f64], p: f64) -> Option<f64> {
+    if data.is_empty() || !p.is_finite() || !(0.0..=1.0).contains(&p) {
+        return None;
+    }
+
+    let mut sorted = data.to_vec();
+
+    if sorted.iter().any(|value| value.is_nan()) {
+        return None;
+    }
+
+    sorted.sort_by(f64::total_cmp);
+
+    Some(percentile_from_sorted(&sorted, p))
+}
+
+/// Computes multiple percentiles of a numeric data series.
+///
+/// Percentiles are computed using the same linear interpolation method as
+/// [`percentile`]. The data is sorted only once, making this function more
+/// efficient than calling [`percentile`] repeatedly.
+///
+/// Each requested percentile must be expressed as a value between `0.0` and
+/// `1.0`. Results are returned in the same order as `requested`.
+///
+/// Returns `None` when:
+///
+/// - `data` is empty.
+/// - A requested percentile is not finite or is outside `0.0..=1.0`.
+/// - `data` contains `NaN`.
+///
+/// An empty `requested` slice produces an empty result vector.
+///
+/// # Examples
+///
+/// ```
+/// use quant_mathema::stats::percentiles;
+///
+/// let data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+/// let result = percentiles(&data, &[0.25, 0.50, 0.75]);
+///
+/// assert_eq!(result, Some(vec![2.25, 3.5, 4.75]));
+/// ```
+pub fn percentiles(data: &[f64], requested: &[f64]) -> Option<Vec<f64>> {
+    if data.is_empty()
+        || requested
+            .iter()
+            .any(|p| !p.is_finite() || !(0.0..=1.0).contains(p))
+    {
+        return None;
+    }
+
+    let mut sorted = data.to_vec();
+
+    if sorted.iter().any(|value| value.is_nan()) {
+        return None;
+    }
+
+    sorted.sort_by(f64::total_cmp);
+
+    Some(
+        requested
+            .iter()
+            .map(|&p| percentile_from_sorted(&sorted, p))
+            .collect(),
+    )
+}
+
+/// Computes a percentile from an already sorted numeric data series.
+///
+/// The percentile position is calculated as `p * (n - 1)`. If the position
+/// falls between two observations, the result is linearly interpolated between
+/// the surrounding values.
+///
+/// # Preconditions
+///
+/// - `sorted` must not be empty.
+/// - `sorted` must be ordered in ascending order.
+/// - `p` must be within `0.0..=1.0`.
+fn percentile_from_sorted(sorted: &[f64], p: f64) -> f64 {
+    let position = p * (sorted.len() - 1) as f64;
+    let lower_index = position.floor() as usize;
+    let upper_index = position.ceil() as usize;
+    let weight = position - lower_index as f64;
+
+    let lower = sorted[lower_index];
+    let upper = sorted[upper_index];
+
+    lower + weight * (upper - lower)
+}
+
 /// Computes the 1st, 2nd, and 3rd quartiles of a numeric data series.
 ///
 /// This function uses linear interpolation to estimate the 25th, 50th, and 75th
@@ -707,6 +827,34 @@ mod tests {
     fn test_range_with_negatives() {
         let data = [-10, -20, -5, -30];
         assert_eq!(range(&data), Some(25));
+    }
+
+    #[test]
+    fn test_percentile_interpolates_and_handles_boundaries() {
+        let data = [4.0, 1.0, 6.0, 2.0, 5.0, 3.0];
+
+        assert_eq!(percentile(&data, 0.0), Some(1.0));
+        assert_eq!(percentile(&data, 0.25), Some(2.25));
+        assert_eq!(percentile(&data, 0.5), Some(3.5));
+        assert_eq!(percentile(&data, 1.0), Some(6.0));
+    }
+
+    #[test]
+    fn test_percentiles_preserve_requested_order() {
+        let data = [1.0, 2.0, 3.0, 4.0];
+        assert_eq!(
+            percentiles(&data, &[0.75, 0.0, 0.5]),
+            Some(vec![3.25, 1.0, 2.5])
+        );
+    }
+
+    #[test]
+    fn test_percentiles_reject_invalid_inputs() {
+        assert_eq!(percentile(&[], 0.5), None);
+        assert_eq!(percentile(&[1.0, 2.0], f64::NAN), None);
+        assert_eq!(percentile(&[1.0, 2.0], -0.1), None);
+        assert_eq!(percentile(&[1.0, f64::NAN], 0.5), None);
+        assert_eq!(percentiles(&[1.0, 2.0], &[0.5, 1.1]), None);
     }
 
     #[test]

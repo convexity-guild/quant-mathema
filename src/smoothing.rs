@@ -1,7 +1,7 @@
 use crate::{Error, stats};
 use num_traits::{Num, NumCast, ToPrimitive};
 
-/// Compute the Simple Moving Average (SMA) of a data window.
+/// Compute the Simple Moving Average (SMA) of a data window as `f64`.
 ///
 /// Optimized for *streaming / online* workflows where you only need the
 /// most‑recent window’s average. For full‑series (batch) smoothing, see
@@ -122,7 +122,8 @@ where
 /// smoothing, see [`crate::smoothing::ema_series`].
 ///
 /// NOTE: The length of the volume window must match the length
-/// of the data window being smoothed, else returns zero.
+/// of the data window being smoothed. Invalid or non-positive-volume inputs
+/// return `NaN`.
 ///
 /// # Examples
 /// ```
@@ -210,7 +211,7 @@ where
 /// Compute the Least Squares Moving Average (LSMA) of a data window.
 ///
 /// Optimized for *streaming / online* workflows where you only need the
-/// most‑recent window’s volume weighted average. For full‑series (batch)
+/// most‑recent window’s least-squares estimate. For full-series (batch)
 /// smoothing, see [`crate::smoothing::lsma_series`].
 ///
 /// # Example

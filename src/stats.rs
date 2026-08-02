@@ -271,6 +271,31 @@ pub fn percentiles(data: &[f64], requested: &[f64]) -> Option<Vec<f64>> {
     )
 }
 
+/// Computes the percentile rank of a value within a numeric data series.
+///
+/// The percentile rank is the percentage of values in `data` that are less than
+/// or equal to `current`. The result is returned on a scale from `0.0` to `100.0`.
+///
+/// Returns `None` if `data` is empty.
+///
+/// # Example
+/// ```
+/// use quant_mathema::stats::percentile_rank;
+///
+/// let data = [10.0, 20.0, 30.0, 40.0, 50.0];
+/// let rank = percentile_rank(&data, 30.0);
+///
+/// assert_eq!(rank, Some(60.0));
+/// ```
+pub fn percentile_rank(data: &[f64], current: f64) -> Option<f64> {
+    if data.is_empty() {
+        return None;
+    }
+
+    let count = data.iter().filter(|&&value| value <= current).count();
+    Some(count as f64 / data.len() as f64 * 100.0)
+}
+
 /// Computes a percentile from an already sorted numeric data series.
 ///
 /// The percentile position is calculated as `p * (n - 1)`. If the position

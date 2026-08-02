@@ -1,7 +1,6 @@
-use crate::stats::{max, min};
 use crate::util::bin_series;
 use matrix_oxide::Matrix;
-use num_traits::{Num, NumCast};
+use num_traits::ToPrimitive;
 
 /// Computes the normalized Shannon entropy of a numeric data series.
 ///
@@ -24,29 +23,21 @@ use num_traits::{Num, NumCast};
 /// ```
 pub fn normalized_entropy<T>(data: &[T], n_bins: u8) -> Option<f64>
 where
-    T: Num + NumCast + Copy + PartialOrd,
+    T: ToPrimitive + Copy,
 {
-    if data.is_empty() {
+    if data.is_empty() || n_bins == 0 {
         return None;
     }
 
-    // SAFETY: With the invariant check above, we know the data
-    // is not empty, so there must be some minimum & maximum.
-    let x_min = min(data).and_then(|x| x.to_f64()).unwrap();
-    let x_max = max(data).and_then(|x| x.to_f64()).unwrap();
+    let bins = bin_series(data, n_bins as usize)?;
+    let mut bin_counts = vec![0usize; n_bins as usize];
+    for bin in bins {
+        bin_counts[bin] += 1;
+    }
 
-    // SAFETY: We guard against k being out of bounds by
-    // subtracting the number of bins by a small epsilon
-    // (`n_bins - ε`).
-    //
-    // We also add the denominator by a tiny epsilon as cheap
-    // insurance against dividing by 0 (`(x_max - x_min) + ε`).
-    let factor = (n_bins as f64 - 1e-11) / ((x_max - x_min) + 1e-60);
-    let mut bin_counts = vec![0u32; n_bins as usize];
-    data.iter().for_each(|x| {
-        let k = (factor * (x.to_f64().unwrap() - x_min)) as usize;
-        bin_counts[k] += 1;
-    });
+    if n_bins == 1 {
+        return Some(0.0);
+    }
 
     let entropy_sum = bin_counts
         .iter()
@@ -92,9 +83,9 @@ where
 /// ```
 pub fn mutual_information<T>(a: &[T], b: &[T], n_bins: usize) -> Option<f64>
 where
-    T: Num + NumCast + Copy + PartialOrd,
+    T: ToPrimitive + Copy,
 {
-    if a.len() != b.len() || a.is_empty() || b.is_empty() {
+    if a.len() != b.len() || a.is_empty() || n_bins == 0 {
         return None;
     }
 
@@ -187,6 +178,22 @@ mod tests {
     }
 
     #[test]
+    fn test_entropy_rejects_zero_bins() {
+        assert_eq!(normalized_entropy(&[1.0, 2.0], 0), None);
+    }
+
+    #[test]
+    fn test_entropy_one_bin_is_zero() {
+        assert_eq!(normalized_entropy(&[1.0, 2.0, 3.0], 1), Some(0.0));
+    }
+
+    #[test]
+    fn test_entropy_rejects_non_finite_values() {
+        assert_eq!(normalized_entropy(&[1.0, f64::NAN], 2), None);
+        assert_eq!(normalized_entropy(&[1.0, f64::INFINITY], 2), None);
+    }
+
+    #[test]
     fn test_entropy_maximum_when_even_bins() {
         let data = [0.0, 1.0, 2.0, 3.0];
         let entropy = normalized_entropy(&data, 4);
@@ -235,6 +242,16 @@ mod tests {
             mutual_information(&a, &b, 3).is_none(),
             "Mismatched input lengths should return None"
         );
+    }
+
+    #[test]
+    fn test_mi_rejects_zero_bins() {
+        assert_eq!(mutual_information(&[1.0, 2.0], &[2.0, 3.0], 0), None);
+    }
+
+    #[test]
+    fn test_mi_rejects_non_finite_values() {
+        assert_eq!(mutual_information(&[1.0, f64::NAN], &[2.0, 3.0], 2), None);
     }
 
     #[test]

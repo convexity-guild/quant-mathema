@@ -7,7 +7,7 @@ homepage = "https://crates.io/crates/quant-mathema"
 repository = "https://github.com/convexity-guild/quant-mathema"
 keywords = ["quant", "finance", "quantitative-finance", "math"]
 license = "Apache-2.0"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 
 [dependencies]
